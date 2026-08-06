@@ -416,6 +416,17 @@ async function connectTags(
   userId: string,
 ) {
   if (inferredTags.length == 0) {
+    // An empty response is a valid inference result (e.g. error/CAPTCHA
+    // pages, per the prompt). Clear stale AI tags instead of leaving the
+    // previous run's tags attached; human tags are untouched.
+    await db
+      .delete(tagsOnBookmarks)
+      .where(
+        and(
+          eq(tagsOnBookmarks.attachedBy, "ai"),
+          eq(tagsOnBookmarks.bookmarkId, bookmarkId),
+        ),
+      );
     return;
   }
 
