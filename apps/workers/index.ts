@@ -8,8 +8,10 @@ import {
   BackupQueue,
   EmbeddingsQueue,
   FeedQueue,
+  GithubEnrichmentQueue,
   initEventLogger,
   initTracing,
+  LibrarianQueue,
   LinkCrawlerQueue,
   loadAllPlugins,
   LowPriorityCrawlerQueue,
@@ -33,7 +35,9 @@ import { BackupSchedulingWorker, BackupWorker } from "./workers/backupWorker";
 import { CrawlerWorker } from "./workers/crawlerWorker";
 import { EmbeddingsWorker } from "./workers/embeddingsWorker";
 import { FeedRefreshingWorker, FeedWorker } from "./workers/feedWorker";
+import { GithubEnrichmentWorker } from "./workers/githubEnrichmentWorker";
 import { ImportWorker } from "./workers/importWorker";
+import { LibrarianWorker } from "./workers/librarian/librarianWorker";
 import { OpenAiWorker } from "./workers/inference/inferenceWorker";
 import { RuleEngineWorker } from "./workers/ruleEngineWorker";
 import { SearchIndexingWorker } from "./workers/searchWorker";
@@ -84,6 +88,14 @@ const workerBuilders = {
   ruleEngine: async () => {
     await RuleEngineQueue.ensureInit();
     return RuleEngineWorker.build();
+  },
+  librarian: async () => {
+    await LibrarianQueue.ensureInit();
+    return LibrarianWorker.build();
+  },
+  githubEnrichment: async () => {
+    await GithubEnrichmentQueue.ensureInit();
+    return GithubEnrichmentWorker.build();
   },
   backup: async () => {
     await BackupQueue.ensureInit();

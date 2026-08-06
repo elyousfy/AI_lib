@@ -10,6 +10,7 @@ import {
   bookmarks,
   bookmarksInLists,
   listCollaborators,
+  listSuppressions,
   ruleEngineRulesTable,
   users,
 } from "@karakeep/db/schema";
@@ -1076,6 +1077,12 @@ export class ManualList extends List {
         message: `Bookmark ${bookmarkId} is already not in list ${this.list.id}`,
       });
     }
+    // User-correction-wins: a manual removal permanently suppresses AI
+    // re-adding this bookmark to this list.
+    await this.ctx.db
+      .insert(listSuppressions)
+      .values({ bookmarkId, listId: this.list.id })
+      .onConflictDoNothing();
     const bookmark = await this.ctx.db.query.bookmarks.findFirst({
       where: eq(bookmarks.id, bookmarkId),
       columns: { userId: true },

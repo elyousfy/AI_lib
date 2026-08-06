@@ -7,6 +7,7 @@ import {
   AssetTypes,
   bookmarkAssets,
   bookmarkLinks,
+  bookmarkRelations_,
   bookmarks,
   bookmarkTags,
   bookmarkTexts,
@@ -914,6 +915,69 @@ export const bookmarksAppRouter = router({
       return (
         await Bookmark.fromId(ctx, input.bookmarkId, input.includeContent)
       ).asZBookmark();
+    }),
+  // AI librarian: bookmarks related to this one via extraction edges.
+  // "mentions" = resources extracted from this bookmark; "mentionedIn" =
+  // sources this bookmark was extracted from.
+  getRelated: bookmarksProcedure
+    .input(z.object({ bookmarkId: z.string() }))
+    .output(
+      z.object({
+        mentions: z.array(
+          z.object({
+            bookmarkId: z.string(),
+            title: z.string().nullable(),
+            url: z.string().nullable(),
+          }),
+        ),
+        mentionedIn: z.array(
+          z.object({
+            bookmarkId: z.string(),
+            title: z.string().nullable(),
+            url: z.string().nullable(),
+          }),
+        ),
+      }),
+    )
+    .use(ensureBookmarkOwnership)
+    .query(async ({ input, ctx }) => {
+      const describe = async (ids: string[]) => {
+        if (ids.length === 0) {
+          return [];
+        }
+        const rows = await ctx.db
+          .select({
+            id: bookmarks.id,
+            title: bookmarks.title,
+            linkTitle: bookmarkLinks.title,
+            url: bookmarkLinks.url,
+          })
+          .from(bookmarks)
+          .leftJoin(bookmarkLinks, eq(bookmarkLinks.id, bookmarks.id))
+          .where(
+            and(inArray(bookmarks.id, ids), eq(bookmarks.userId, ctx.user.id)),
+          );
+        return rows.map((r) => ({
+          bookmarkId: r.id,
+          title: r.title ?? r.linkTitle,
+          url: r.url,
+        }));
+      };
+      const [outgoing, incoming] = await Promise.all([
+        ctx.db
+          .select({ id: bookmarkRelations_.targetId })
+          .from(bookmarkRelations_)
+          .where(eq(bookmarkRelations_.sourceId, input.bookmarkId)),
+        ctx.db
+          .select({ id: bookmarkRelations_.sourceId })
+          .from(bookmarkRelations_)
+          .where(eq(bookmarkRelations_.targetId, input.bookmarkId)),
+      ]);
+      const [mentions, mentionedIn] = await Promise.all([
+        describe(outgoing.map((r) => r.id)),
+        describe(incoming.map((r) => r.id)),
+      ]);
+      return { mentions, mentionedIn };
     }),
   getBookmarkReadableContent: bookmarksProcedure
     .use(createBookmarksQueriedMiddleware())

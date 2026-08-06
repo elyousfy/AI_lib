@@ -104,6 +104,23 @@ type EventLogInternal =
       "backup.uncompressed_size"?: number;
       "backup.compressed_size"?: number;
     }
+  | {
+      ["event.name"]: "librarianWorker.run";
+      "bookmark.id"?: string;
+      "librarian.mode"?: "extract" | "classify";
+      "librarian.extracted_count"?: number;
+      "librarian.github_count"?: number;
+      "librarian.collections_assigned"?: number;
+      "librarian.collections_suppressed"?: number;
+      "librarian.proposal"?: string;
+    }
+  | {
+      ["event.name"]: "githubEnrichmentWorker.run";
+      "bookmark.id"?: string;
+      "github.owner"?: string;
+      "github.repo"?: string;
+      "github.stars"?: number;
+    }
   // Product Events
   | {
       ["event.name"]: "user.login";

@@ -323,6 +323,52 @@ export const RuleEngineQueue = createDeferredQueue<ZRuleEngineRequest>(
   },
 );
 
+// Librarian worker (fork-specific)
+//
+// - "extract": deterministic resource extraction from a crawled bookmark's
+//   content. Creates resource bookmarks + relation edges, routes GitHub URLs
+//   to the enrichment queue, then chains a "classify" job for the source.
+// - "classify": one structured LLM call that files the bookmark into
+//   collections (add-only, suppression-aware) and records why it was saved.
+export const zLibrarianRequestSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("extract"),
+    bookmarkId: z.string(),
+  }),
+  z.object({
+    type: z.literal("classify"),
+    bookmarkId: z.string(),
+  }),
+]);
+export type ZLibrarianRequest = z.infer<typeof zLibrarianRequestSchema>;
+export const LibrarianQueue = createDeferredQueue<ZLibrarianRequest>(
+  "librarian_queue",
+  {
+    defaultJobArgs: {
+      numRetries: 3,
+    },
+    keepFailedJobs: false,
+  },
+);
+
+// GitHub enrichment worker (fork-specific). Separate queue so GitHub API
+// rate-limit backoff never stalls librarian classification jobs.
+export const zGithubEnrichmentRequestSchema = z.object({
+  bookmarkId: z.string(),
+  owner: z.string(),
+  repo: z.string(),
+});
+export type ZGithubEnrichmentRequest = z.infer<
+  typeof zGithubEnrichmentRequestSchema
+>;
+export const GithubEnrichmentQueue =
+  createDeferredQueue<ZGithubEnrichmentRequest>("github_enrichment_queue", {
+    defaultJobArgs: {
+      numRetries: 3,
+    },
+    keepFailedJobs: false,
+  });
+
 // Backup worker
 export const zBackupRequestSchema = z.object({
   userId: z.string(),

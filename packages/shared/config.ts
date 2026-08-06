@@ -174,6 +174,15 @@ const allEnv = z.object({
   WEBHOOK_RETRY_TIMES: z.coerce.number().int().min(0).default(3),
   MAX_RSS_FEEDS_PER_USER: z.coerce.number().default(1000),
   MAX_WEBHOOKS_PER_USER: z.coerce.number().default(100),
+  // AI librarian (fork-specific)
+  LIBRARIAN_ENABLED: stringBool("false"),
+  LIBRARIAN_MAX_RESOURCES: z.coerce.number().int().min(0).default(10),
+  LIBRARIAN_NEW_COLLECTION_THRESHOLD: z.coerce.number().int().min(1).default(5),
+  LIBRARIAN_NUM_WORKERS: z.coerce.number().default(1),
+  LIBRARIAN_JOB_TIMEOUT_SEC: z.coerce.number().default(120),
+  GITHUB_TOKEN: z.string().optional(),
+  GITHUB_ENRICHMENT_NUM_WORKERS: z.coerce.number().default(1),
+  GITHUB_ENRICHMENT_JOB_TIMEOUT_SEC: z.coerce.number().default(30),
   // Legal
   TERMS_OF_SERVICE_URL: z.string().url().optional(),
   PRIVACY_POLICY_URL: z.string().url().optional(),
@@ -462,6 +471,16 @@ const serverConfigSchema = allEnv.transform((val, ctx) => {
     },
     feeds: {
       maxRssFeedsPerUser: val.MAX_RSS_FEEDS_PER_USER,
+    },
+    librarian: {
+      enabled: val.LIBRARIAN_ENABLED,
+      maxResourcesPerSource: val.LIBRARIAN_MAX_RESOURCES,
+      newCollectionThreshold: val.LIBRARIAN_NEW_COLLECTION_THRESHOLD,
+      numWorkers: val.LIBRARIAN_NUM_WORKERS,
+      jobTimeoutSec: val.LIBRARIAN_JOB_TIMEOUT_SEC,
+      githubToken: val.GITHUB_TOKEN,
+      githubNumWorkers: val.GITHUB_ENRICHMENT_NUM_WORKERS,
+      githubJobTimeoutSec: val.GITHUB_ENRICHMENT_JOB_TIMEOUT_SEC,
     },
     proxy: {
       httpProxy: val.CRAWLER_HTTP_PROXY,

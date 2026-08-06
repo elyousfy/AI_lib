@@ -560,6 +560,11 @@ export const bookmarksInLists = sqliteTable(
         onDelete: "cascade",
       },
     ),
+    // Provenance of the membership, mirroring tagsOnBookmarks.attachedBy.
+    // AI-written memberships are add-only and must never displace human ones.
+    attachedBy: text("attachedBy", { enum: ["ai", "human"] })
+      .notNull()
+      .default("human"),
   },
   (tb) => [
     primaryKey({ columns: [tb.bookmarkId, tb.listId] }),
@@ -1332,6 +1337,173 @@ export const userReadingProgressRelations = relations(
     user: one(users, {
       fields: [userReadingProgress.userId],
       references: [users.id],
+    }),
+  }),
+);
+
+// ============================================================================
+// AI-librarian tables (fork-specific). Kept together to stay merge-friendly
+// against upstream.
+// ============================================================================
+
+// Directed edges between bookmarks, e.g. a shared post -> a resource (GitHub
+// repo, tool, article) mentioned inside it. Deleting either endpoint deletes
+// the edge; deleting a source never deletes the resource itself.
+export const bookmarkRelations_ = sqliteTable(
+  "bookmarkRelations",
+  {
+    sourceId: text("sourceId")
+      .notNull()
+      .references(() => bookmarks.id, { onDelete: "cascade" }),
+    targetId: text("targetId")
+      .notNull()
+      .references(() => bookmarks.id, { onDelete: "cascade" }),
+    relationType: text("relationType", { enum: ["mentions"] }).notNull(),
+    createdBy: text("createdBy", { enum: ["ai", "human"] })
+      .notNull()
+      .default("ai"),
+    createdAt: createdAtField(),
+  },
+  (tb) => [
+    primaryKey({ columns: [tb.sourceId, tb.targetId, tb.relationType] }),
+    index("bookmarkRelations_targetId_idx").on(tb.targetId),
+  ],
+);
+
+// Deterministic GitHub enrichment for bookmarks whose URL is a repository.
+// Bookmark-keyed, so user scoping comes via the bookmark FK.
+export const githubRepos = sqliteTable(
+  "githubRepos",
+  {
+    bookmarkId: text("bookmarkId")
+      .notNull()
+      .primaryKey()
+      .references(() => bookmarks.id, { onDelete: "cascade" }),
+    owner: text("owner").notNull(),
+    repo: text("repo").notNull(),
+    description: text("description"),
+    primaryLanguage: text("primaryLanguage"),
+    topics: text("topics", { mode: "json" }).$type<string[]>(),
+    stars: integer("stars"),
+    forks: integer("forks"),
+    openIssues: integer("openIssues"),
+    archived: integer("archived", { mode: "boolean" }),
+    pushedAt: integer("pushedAt", { mode: "timestamp" }),
+    readmeExcerpt: text("readmeExcerpt"),
+    fetchedAt: integer("fetchedAt", { mode: "timestamp" }),
+    enrichStatus: text("enrichStatus", {
+      enum: ["pending", "failure", "success"],
+    })
+      .notNull()
+      .default("pending"),
+  },
+  (tb) => [unique("githubRepos_owner_repo_idx").on(tb.owner, tb.repo)],
+);
+
+// User-correction-wins: once a bookmark has been removed from a list by the
+// user, the AI must never re-add it there. Rows are written on every manual
+// removal and consulted by the classify worker.
+export const listSuppressions = sqliteTable(
+  "listSuppressions",
+  {
+    bookmarkId: text("bookmarkId")
+      .notNull()
+      .references(() => bookmarks.id, { onDelete: "cascade" }),
+    listId: text("listId")
+      .notNull()
+      .references(() => bookmarkLists.id, { onDelete: "cascade" }),
+    createdAt: createdAtField(),
+  },
+  (tb) => [primaryKey({ columns: [tb.bookmarkId, tb.listId] })],
+);
+
+// Output of the librarian's structured classification call, minus what already
+// has a home (summary lives on bookmarks.summary, memberships on
+// bookmarksInLists). Powers Inbox and the ItemDetail "why saved" surface.
+export const librarianClassifications = sqliteTable(
+  "librarianClassifications",
+  {
+    bookmarkId: text("bookmarkId")
+      .notNull()
+      .primaryKey()
+      .references(() => bookmarks.id, { onDelete: "cascade" }),
+    contentType: text("contentType"),
+    whySaved: text("whySaved"),
+    intent: text("intent", {
+      enum: ["try_later", "read_later", "watch_later", "reference", "none"],
+    }),
+    rawResponse: text("rawResponse", { mode: "json" }),
+    status: text("status", { enum: ["pending", "failure", "success"] })
+      .notNull()
+      .default("pending"),
+    classifiedAt: integer("classifiedAt", { mode: "timestamp" }),
+  },
+);
+
+// New-collection proposals from classification. Deduped by normalized name;
+// counted so creation can be thresholded (conservative taxonomy evolution).
+export const collectionProposals = sqliteTable(
+  "collectionProposals",
+  {
+    id: text("id")
+      .notNull()
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    userId: text("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    normalizedName: text("normalizedName").notNull(),
+    parentListId: text("parentListId").references(() => bookmarkLists.id, {
+      onDelete: "set null",
+    }),
+    description: text("description"),
+    exampleBookmarkIds: text("exampleBookmarkIds", {
+      mode: "json",
+    }).$type<string[]>(),
+    count: integer("count").notNull().default(1),
+    status: text("status", { enum: ["pending", "accepted", "dismissed"] })
+      .notNull()
+      .default("pending"),
+    createdAt: createdAtField(),
+  },
+  (tb) => [
+    unique("collectionProposals_user_name_idx").on(
+      tb.userId,
+      tb.normalizedName,
+    ),
+  ],
+);
+
+export const bookmarkRelationsEdgesRelations = relations(
+  bookmarkRelations_,
+  ({ one }) => ({
+    source: one(bookmarks, {
+      fields: [bookmarkRelations_.sourceId],
+      references: [bookmarks.id],
+      relationName: "sourceBookmark",
+    }),
+    target: one(bookmarks, {
+      fields: [bookmarkRelations_.targetId],
+      references: [bookmarks.id],
+      relationName: "targetBookmark",
+    }),
+  }),
+);
+
+export const githubReposRelations = relations(githubRepos, ({ one }) => ({
+  bookmark: one(bookmarks, {
+    fields: [githubRepos.bookmarkId],
+    references: [bookmarks.id],
+  }),
+}));
+
+export const librarianClassificationsRelations = relations(
+  librarianClassifications,
+  ({ one }) => ({
+    bookmark: one(bookmarks, {
+      fields: [librarianClassifications.bookmarkId],
+      references: [bookmarks.id],
     }),
   }),
 );

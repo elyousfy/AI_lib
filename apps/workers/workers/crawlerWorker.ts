@@ -16,6 +16,7 @@ import {
   addLogFields,
   EmbeddingsQueue,
   getTracer,
+  LibrarianQueue,
   OpenAIQueue,
   triggerSearchReindex,
   VideoWorkerQueue,
@@ -326,6 +327,21 @@ async function enqueuePostCrawlJobs(
       "crawled",
       userId,
       enqueueOpts,
+    );
+  }
+
+  // AI librarian: extract resources mentioned in the crawled content, then
+  // classify. Strictly post-crawl so capture is never blocked by it.
+  if (serverConfig.librarian.enabled && job.data.runInference !== false) {
+    await LibrarianQueue.enqueue(
+      {
+        type: "extract",
+        bookmarkId,
+      },
+      {
+        ...enqueueOpts,
+        idempotencyKey: `extract:${bookmarkId}`,
+      },
     );
   }
 }

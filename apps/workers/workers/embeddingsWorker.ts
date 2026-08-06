@@ -4,7 +4,7 @@ import { withWorkerEventLog, withWorkerTracing } from "workerTracing";
 
 import type { ZEmbeddingsRequest } from "@karakeep/shared-server";
 import { db } from "@karakeep/db";
-import { bookmarks } from "@karakeep/db/schema";
+import { bookmarks, githubRepos } from "@karakeep/db/schema";
 import {
   addLogFields,
   EmbeddingsQueue,
@@ -274,6 +274,26 @@ async function buildEmbeddingText(
   if (bookmark.link) {
     appendProfileField(parts, "Domain", hostnameFromUrl(bookmark.link.url));
     appendProfileField(parts, "URL", urlForEmbedding(bookmark.link.url));
+    // AI librarian: GitHub enrichment makes repos semantically findable
+    // ("that document AI github repo") even when the crawl got an SPA shell.
+    const github = await db.query.githubRepos.findFirst({
+      where: eq(githubRepos.bookmarkId, bookmark.id),
+    });
+    if (github && github.enrichStatus === "success") {
+      parts.push(`GitHub repository: ${github.owner}/${github.repo}`);
+      appendProfileField(parts, "Repo description", github.description);
+      appendProfileField(parts, "Repo language", github.primaryLanguage);
+      if (github.topics && github.topics.length > 0) {
+        parts.push(`Repo topics: ${github.topics.join(", ")}`);
+      }
+      if (github.readmeExcerpt) {
+        appendProfileField(
+          parts,
+          "Repo README",
+          truncateText(github.readmeExcerpt, 1500),
+        );
+      }
+    }
     if (
       bookmark.link.title &&
       normalizeEmbeddingText(bookmark.link.title) !==
